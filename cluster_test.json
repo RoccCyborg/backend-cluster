@@ -1,0 +1,5 @@
+{
+  "project": "3-device-backend-cluster",
+  "coordinator": "iqoo-9-se-ubuntu",
+  "status": "ssh-push-test"
+}
