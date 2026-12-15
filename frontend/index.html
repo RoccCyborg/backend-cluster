@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Backend Cluster Status</title>
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 2rem; background: #111; color: #f5f5f5; }
+    .status-box { padding: 1rem 1.25rem; border-radius: 8px; background: #1e1e1e; margin-top: 1rem; }
+    .offline { color: #ffb703; font-weight: 600; }
+    .online { color: #4ade80; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <h2>Cluster Failover Check</h2>
+  <div id="status" class="status-box">Checking backend devices...</div>
+
+  <script>
+    const BACKEND_NODES = [
+      { name: "iqoo-9-se", url: "https://phone.example.com/health" },
+      { name: "laptop",     url: "https://laptop.example.com/health" },
+      { name: "bro-pc",     url: "https://bro-pc.example.com/health" }
+    ];
+
+    const TIMEOUT_MS = 2500;
+    const POLL_INTERVAL_MS = 5000;
+    let activeNode = null;
+
+    async function checkNode(node) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+      try {
+        const res = await fetch(node.url, {
+          method: "GET",
+          cache: "no-store",
+          signal: controller.signal
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return { ...node, online: true };
+      } catch {
+        return { ...node, online: false };
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    async function refreshClusterStatus() {
+      const statusEl = document.getElementById("status");
+      const results = await Promise.all(BACKEND_NODES.map(checkNode));
+      const onlineNodes = results.filter((n) => n.online);
+
+      if (onlineNodes.length === 0) {
+        activeNode = null;
+        statusEl.innerHTML = `<span class="offline">wait for backend device get online</span>`;
+        return null;
+      }
+
+      activeNode = onlineNodes.find((n) => n.name === activeNode?.name) || onlineNodes[0];
+      statusEl.innerHTML =
+        `<span class="online">Connected to ${activeNode.name}</span> ` +
+        `(${onlineNodes.length}/${BACKEND_NODES.length} devices online)`;
+      return activeNode;
+    }
+
+    async function callBackend(path, options = {}) {
+      const node = activeNode || (await refreshClusterStatus());
+      if (!node) {
+        throw new Error("wait for backend device get online");
+      }
+      const baseUrl = node.url.replace(/\/health$/, "");
+      return fetch(`${baseUrl}${path}`, options);
+    }
+
+    refreshClusterStatus();
+    setInterval(refreshClusterStatus, POLL_INTERVAL_MS);
+  </script>
+</body>
+</html>
